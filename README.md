@@ -18,8 +18,8 @@ A simple, modern mobile application for **tracking scores** in the Wizard card g
 
 - **Framework**: Flutter (latest stable)
 - **Language**: Dart
-- **State Management**: Riverpod or Provider (to be decided)
-- **Persistence**: Hive, Isar, or SharedPreferences + JSON (to be decided)
+- **State Management**: Riverpod (`flutter_riverpod`)
+- **Persistence**: `shared_preferences` + versioned JSON, with auto-save and past games
 - **Platforms**: Android + iOS
 
 ## Scoring Rules
@@ -29,7 +29,31 @@ A simple, modern mobile application for **tracking scores** in the Wizard card g
 
 ## Getting Started
 
-This repository currently contains documentation and requirements. The Flutter project will be added in subsequent commits.
+The Flutter project targets Android and iOS and uses Flutter 3.50.4 with Dart 3.14.4 (or a newer compatible stable SDK).
+
+### Prerequisites
+
+- Install the [Flutter SDK](https://docs.flutter.dev/get-started/install) and ensure `flutter` and `dart` are on your `PATH`.
+- For Android, install Android Studio and an Android SDK with API 26 or newer.
+- For iOS, use Xcode with iOS 13.0 or newer support.
+
+### Run locally
+
+```bash
+flutter pub get
+flutter run
+```
+
+The app uses Material 3 with light and dark themes following the device's system setting. Riverpod is initialized with `ProviderScope`.
+
+### Verify
+
+```bash
+flutter analyze
+flutter test
+```
+
+The initial source folders are `lib/models`, `lib/screens`, `lib/widgets`, `lib/services`, and `lib/providers`.
 
 ## Requirements
 
