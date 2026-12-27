@@ -1,8 +1,12 @@
-# Wizard Score App — Requirements
+# Wizard Scorekeeper — Requirements
 
 ## 1. Overview
 
-A simple, offline Android application for tracking scores in the card game **Wizard**. The app should replace paper score sheets and automatically calculate points according to official rules.
+A simple, offline mobile application for **tracking scores** in the card game Wizard. 
+
+> **This is a scorekeeping tool only.** It does not play the card game. Its purpose is to replace the paper score sheet and automatically calculate points according to official rules.
+
+The app will be built with **Flutter** to support both Android and iOS from the start.
 
 ## 2. Functional Requirements
 
@@ -36,55 +40,54 @@ A simple, offline Android application for tracking scores in the card game **Wiz
 - Save/load games (local storage).
 
 ### 2.4 UI/UX
-- Clean, readable interface suitable for use during a game (large touch targets).
-- Portrait and landscape support (or primarily portrait).
+- Clean, modern, and readable interface suitable for use during a game (large touch targets).
+- Built with Flutter for a consistent, pleasant look on both Android and iOS.
 - Dark/light theme support.
 - Minimal number of taps to enter bid + actual.
+- Portrait orientation preferred (landscape optional).
 
 ## 3. Technical Requirements
 
 ### 3.1 Platform
-- Android (Kotlin)
-- Minimum SDK: 26 (Android 8.0)
-- Target SDK: latest stable (API 36 or higher as of late 2026)
+- **Flutter** (latest stable channel)
+- Targets: Android + iOS
+- Minimum Android: API 26 (Android 8.0) or higher
+- Minimum iOS: 13.0 or higher
 - Offline only (no network required)
 
 ### 3.2 Libraries & Tools (latest stable as of Dec 2026)
-- **Jetpack Compose BOM**: `2026.12.00` (or newer stable)
-- **Compose UI / Foundation / Material3**: managed via BOM (stable 1.13.x line)
-- **Android Gradle Plugin**: 9.5.x (stable)
-- **Gradle**: 9.6+
-- **Kotlin**: 2.2.x or higher (compatible with AGP 9.5)
-- **Activity Compose**: latest stable (e.g. 1.13.x)
-- **Lifecycle ViewModel Compose**: latest stable
-- **Navigation Compose**: latest stable (if multi-screen)
-- **Room** or **DataStore Preferences**: for local persistence (latest stable)
-- Android Studio: latest stable (Rabbit series or newer)
+- **Flutter SDK**: latest stable
+- **Dart**: latest stable bundled with Flutter
+- Recommended state management: **Riverpod** (or Provider)
+- Local storage: **Hive**, **Isar**, or **shared_preferences** + simple JSON (to be decided)
+- Optional: **flutter_riverpod**, **go_router** for navigation
 
 ### 3.3 Architecture
-- Recommended: MVVM with ViewModel + StateFlow / Compose state
-- Single Activity + Compose navigation (or simple screens)
-- Clear separation of game logic (pure Kotlin scoring engine)
+- Recommended: Feature-first or layered architecture
+- Clear separation of scoring logic (pure Dart functions)
+- State management via Riverpod/Provider
+- Simple navigation between setup → scoring → results screens
 
 ### 3.4 Non-functional
 - Fast and responsive (no lag during data entry)
 - Works offline completely
 - Simple and maintainable codebase
 - No unnecessary permissions
+- Pleasant, modern visual design
 
 ## 4. Out of Scope (for initial version)
+- Playing the card game itself (no cards, no trick resolution)
 - Online multiplayer / cloud sync
 - Statistics across multiple games
 - Advanced variants (hidden bids, tournament rules, etc.)
-- iOS version
 
 ## 5. Future Enhancements
 - Game history and statistics
 - Export/share results
 - Optional "even bids" rule enforcement
-- Custom themes / card suit colors
-- Widgets or quick score entry
+- Custom themes
+- Quick score entry widgets
 
 ---
 
-*Document version: 1.0 — December 2026*
+*Document version: 2.0 — December 2026 (Flutter scorekeeper)*
