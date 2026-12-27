@@ -1,6 +1,8 @@
-# Wizard Score Android
+# Wizard Scorekeeper
 
-A simple Android application for tracking scores in the **Wizard** card game.
+A simple, modern mobile application for **tracking scores** in the Wizard card game.
+
+> **Important:** This is a scorekeeping tool only. It does not implement the card game itself — it replaces the paper score sheet.
 
 ## Features (planned)
 
@@ -8,17 +10,17 @@ A simple Android application for tracking scores in the **Wizard** card game.
 - Automatic score calculation according to official Wizard rules
 - Round-by-round scoring with running totals
 - Dealer tracking
-- Clean, modern UI built with Jetpack Compose
+- Clean, modern UI built with **Flutter**
 - Local persistence of games
+- Designed for both Android and iOS (Flutter)
 
 ## Tech Stack
 
-- **Language**: Kotlin
-- **UI**: Jetpack Compose (latest stable BOM)
-- **Architecture**: MVVM + ViewModel + StateFlow
-- **Persistence**: Room or DataStore (to be decided)
-- **Min SDK**: 26 (Android 8.0)
-- **Target SDK**: latest stable
+- **Framework**: Flutter (latest stable)
+- **Language**: Dart
+- **State Management**: Riverpod or Provider (to be decided)
+- **Persistence**: Hive, Isar, or SharedPreferences + JSON (to be decided)
+- **Platforms**: Android + iOS
 
 ## Scoring Rules
 
@@ -27,7 +29,7 @@ A simple Android application for tracking scores in the **Wizard** card game.
 
 ## Getting Started
 
-This repository currently contains documentation and requirements. The Android project structure will be added in subsequent commits.
+This repository currently contains documentation and requirements. The Flutter project will be added in subsequent commits.
 
 ## Requirements
 
