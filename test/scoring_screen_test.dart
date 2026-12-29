@@ -57,6 +57,14 @@ void main() {
 
     expect(find.text('Round score: 30'), findsOneWidget);
     expect(find.text('Running total: 30'), findsOneWidget);
+    final roundScoreRect = tester.getRect(
+      find.byKey(const ValueKey('round-score-0-player-1')),
+    );
+    final runningTotalRect = tester.getRect(
+      find.byKey(const ValueKey('running-total-0-player-1')),
+    );
+    expect(roundScoreRect.center.dy, runningTotalRect.center.dy);
+    expect(roundScoreRect.right, lessThan(runningTotalRect.left));
     final standings = tester.widget<StandingsList>(find.byType(StandingsList));
     expect(standings.standings.map((entry) => entry.player.name).toList(), [
       'Alice',
@@ -83,6 +91,63 @@ void main() {
       20,
       -10,
     ]);
+  });
+
+  testWidgets('round header stays fixed while the form scrolls', (
+    WidgetTester tester,
+  ) async {
+    final game = createGame(
+      playerNames: List.generate(6, (index) => 'Player ${index + 1}'),
+    );
+    await _pumpScoring(tester, game);
+
+    final roundHeader = find.byKey(const ValueKey('round-header'));
+    final dealerHeader = find.byKey(const ValueKey('dealer'));
+    final cardsLabel = find.text('Cards per player: 1');
+    final playerScore = find.byKey(const ValueKey('running-total-0-player-1'));
+    final initialRoundRect = tester.getRect(roundHeader);
+    final initialDealerRect = tester.getRect(dealerHeader);
+    final initialCardsRect = tester.getRect(cardsLabel);
+    final initialPlayerScoreRect = tester.getRect(playerScore);
+    final scaffoldRect = tester.getRect(find.byType(Scaffold));
+
+    await tester.drag(
+      find.byKey(const ValueKey('round-content-scroll')),
+      const Offset(0, -1000),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(roundHeader).top, initialRoundRect.top);
+    expect(tester.getRect(dealerHeader).top, initialDealerRect.top);
+    expect(tester.getRect(cardsLabel).top, initialCardsRect.top);
+    expect(
+      tester.getRect(playerScore).top,
+      lessThan(initialPlayerScoreRect.top),
+    );
+    expect(
+      tester.getRect(roundHeader).top,
+      greaterThanOrEqualTo(scaffoldRect.top),
+    );
+    expect(
+      tester.getRect(roundHeader).bottom,
+      lessThanOrEqualTo(scaffoldRect.bottom),
+    );
+  });
+
+  testWidgets('bid and actual inputs use compact height', (
+    WidgetTester tester,
+  ) async {
+    final game = createGame(playerNames: ['Alice', 'Bob', 'Carol']);
+    await _pumpScoring(tester, game);
+
+    for (final fieldKey in ['bid-0-player-1', 'actual-0-player-1']) {
+      final input = find.descendant(
+        of: find.byKey(ValueKey(fieldKey)),
+        matching: find.byType(TextField),
+      );
+      expect(tester.getSize(input).height, 48.0);
+    }
   });
 
   testWidgets('six players each get bid and actual inputs', (

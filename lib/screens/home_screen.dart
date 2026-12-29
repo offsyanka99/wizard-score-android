@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> with RouteAware {
         width: 48,
         height: 48,
       ),
-      applicationVersion: '1.1.1',
+      applicationVersion: '1.1.2',
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 16),

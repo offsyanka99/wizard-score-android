@@ -338,165 +338,188 @@ class _ScoringScreenState extends State<ScoringScreen> {
       child: Scaffold(
         appBar: AppBar(title: const Text('Scoring')),
         body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Form(
-              key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'Round ${currentRound + 1} of ${_game.rounds.length}',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text('Dealer: ${dealer.name}', key: const ValueKey('dealer')),
-                  Text('Cards per player: $maxTricks'),
-                  const SizedBox(height: 12),
-                  TextField(
-                    key: ValueKey('trump-note-$currentRound'),
-                    controller: _trumpControllers[currentRound],
-                    enabled: inputsEnabled,
-                    decoration: const InputDecoration(
-                      labelText: 'Trump suit (optional)',
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: _updateTrumpNote,
-                  ),
-                  SwitchListTile(
-                    key: const ValueKey('no-even-bids-scoring'),
-                    title: const Text('No even total bids'),
-                    value: _session.noEvenTotalBids,
-                    onChanged: inputsEnabled ? null : _toggleNoEvenTotalBids,
-                  ),
-                  if (_hasEvenTotalBids) ...[
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      'Warning: total bids are even. Check the round before continuing.',
-                      key: const ValueKey('even-bids-warning'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      'Round ${currentRound + 1} of ${_game.rounds.length}',
+                      key: const ValueKey('round-header'),
+                      style: Theme.of(context).textTheme.headlineSmall,
                     ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_showActualTotalWarning) ...[
+                    const SizedBox(height: 4),
                     Text(
-                      'Actual tricks must add up to $maxTricks (the cards dealt).',
-                      key: const ValueKey('actual-total-warning'),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                      'Dealer: ${dealer.name}',
+                      key: const ValueKey('dealer'),
                     ),
-                    const SizedBox(height: 12),
+                    Text('Cards per player: $maxTricks'),
                   ],
-                  const SizedBox(height: 16),
-                  ...List.generate(_game.players.length, (playerIndex) {
-                    final player = _game.players[playerIndex];
-                    final draft = _drafts[currentRound][playerIndex];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: _PlayerRoundEditor(
-                        key: ValueKey('round-$currentRound-${player.id}'),
-                        roundIndex: currentRound,
-                        player: player,
-                        draft: draft,
-                        maxTricks: maxTricks,
-                        roundScore: _scoreForDraft(draft, maxTricks),
-                        runningTotal: runningTotals[playerIndex],
-                        enabled: inputsEnabled,
-                        onChanged: (updatedDraft) {
-                          _updateDraft(playerIndex, updatedDraft);
-                        },
-                      ),
-                    );
-                  }),
-                  if (_showIncompleteWarning) ...[
-                    Text(
-                      'Complete all bid and actual fields before continuing.',
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_completed) ...[
-                    Text(
-                      'Game completed. No further edits are allowed.',
-                      key: const ValueKey('game-completed'),
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      key: const ValueKey('view-completed-results'),
-                      onPressed: _showResults,
-                      child: const Text('View Results'),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_persistenceError != null) ...[
-                    Text(
-                      _persistenceError!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('retry-save'),
-                      onPressed: _isFinishing || _completed
-                          ? null
-                          : _scheduleSave,
-                      child: const Text('Retry save'),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Row(
-                    children: [
-                      Expanded(
-                        child: ElevatedButton(
-                          key: const ValueKey('previous-round'),
-                          onPressed:
-                              currentRound == 0 || _isFinishing || _completed
-                              ? null
-                              : _previousRound,
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          child: const Text('Previous Round'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ElevatedButton(
-                          key: const ValueKey('next-round'),
-                          onPressed: _isFinishing || _completed
-                              ? null
-                              : _nextRound,
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(52),
-                          ),
-                          child: Text(
-                            _completed
-                                ? 'Completed'
-                                : _isFinishing
-                                ? 'Saving…'
-                                : isLastRound
-                                ? 'Finish Game'
-                                : 'Next Round',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Current standings',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 8),
-                  StandingsList(standings: standings),
-                ],
+                ),
               ),
-            ),
+              const Divider(height: 1),
+              Expanded(
+                child: Form(
+                  key: _formKey,
+                  autovalidateMode: AutovalidateMode.onUserInteraction,
+                  child: SingleChildScrollView(
+                    key: const ValueKey('round-content-scroll'),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          key: ValueKey('trump-note-$currentRound'),
+                          controller: _trumpControllers[currentRound],
+                          enabled: inputsEnabled,
+                          decoration: const InputDecoration(
+                            labelText: 'Trump suit (optional)',
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: _updateTrumpNote,
+                        ),
+                        SwitchListTile(
+                          key: const ValueKey('no-even-bids-scoring'),
+                          title: const Text('No even total bids'),
+                          value: _session.noEvenTotalBids,
+                          onChanged: inputsEnabled
+                              ? null
+                              : _toggleNoEvenTotalBids,
+                        ),
+                        if (_hasEvenTotalBids) ...[
+                          Text(
+                            'Warning: total bids are even. Check the round before continuing.',
+                            key: const ValueKey('even-bids-warning'),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (_showActualTotalWarning) ...[
+                          Text(
+                            'Actual tricks must add up to $maxTricks (the cards dealt).',
+                            key: const ValueKey('actual-total-warning'),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        const SizedBox(height: 16),
+                        ...List.generate(_game.players.length, (playerIndex) {
+                          final player = _game.players[playerIndex];
+                          final draft = _drafts[currentRound][playerIndex];
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: _PlayerRoundEditor(
+                              key: ValueKey('round-$currentRound-${player.id}'),
+                              roundIndex: currentRound,
+                              player: player,
+                              draft: draft,
+                              maxTricks: maxTricks,
+                              roundScore: _scoreForDraft(draft, maxTricks),
+                              runningTotal: runningTotals[playerIndex],
+                              enabled: inputsEnabled,
+                              onChanged: (updatedDraft) {
+                                _updateDraft(playerIndex, updatedDraft);
+                              },
+                            ),
+                          );
+                        }),
+                        if (_showIncompleteWarning) ...[
+                          Text(
+                            'Complete all bid and actual fields before continuing.',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (_completed) ...[
+                          Text(
+                            'Game completed. No further edits are allowed.',
+                            key: const ValueKey('game-completed'),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            key: const ValueKey('view-completed-results'),
+                            onPressed: _showResults,
+                            child: const Text('View Results'),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (_persistenceError != null) ...[
+                          Text(
+                            _persistenceError!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                          TextButton(
+                            key: const ValueKey('retry-save'),
+                            onPressed: _isFinishing || _completed
+                                ? null
+                                : _scheduleSave,
+                            child: const Text('Retry save'),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton(
+                                key: const ValueKey('previous-round'),
+                                onPressed:
+                                    currentRound == 0 ||
+                                        _isFinishing ||
+                                        _completed
+                                    ? null
+                                    : _previousRound,
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(52),
+                                ),
+                                child: const Text('Previous Round'),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: ElevatedButton(
+                                key: const ValueKey('next-round'),
+                                onPressed: _isFinishing || _completed
+                                    ? null
+                                    : _nextRound,
+                                style: ElevatedButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(52),
+                                ),
+                                child: Text(
+                                  _completed
+                                      ? 'Completed'
+                                      : _isFinishing
+                                      ? 'Saving…'
+                                      : isLastRound
+                                      ? 'Finish Game'
+                                      : 'Next Round',
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          'Current standings',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        StandingsList(standings: standings),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -571,10 +594,7 @@ class _PlayerRoundEditorState extends State<_PlayerRoundEditor> {
       decoration: InputDecoration(
         labelText: label,
         border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       ),
       validator: (value) {
         return _validateTrickValue(
@@ -622,17 +642,27 @@ class _PlayerRoundEditorState extends State<_PlayerRoundEditor> {
               ],
             ),
             const SizedBox(height: 8),
-            AnimatedScoreText(
-              'Round score: ${widget.roundScore ?? '—'}',
-              textKey: ValueKey(
-                'round-score-${widget.roundIndex}-${widget.player.id}',
-              ),
-            ),
-            AnimatedScoreText(
-              'Running total: ${widget.runningTotal}',
-              textKey: ValueKey(
-                'running-total-${widget.roundIndex}-${widget.player.id}',
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AnimatedScoreText(
+                    'Round score: ${widget.roundScore ?? '—'}',
+                    textKey: ValueKey(
+                      'round-score-${widget.roundIndex}-${widget.player.id}',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AnimatedScoreText(
+                    'Running total: ${widget.runningTotal}',
+                    textKey: ValueKey(
+                      'running-total-${widget.roundIndex}-${widget.player.id}',
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),

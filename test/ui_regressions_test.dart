@@ -78,7 +78,7 @@ void main() {
     expect(find.byType(AboutDialog), findsOneWidget);
     expect(find.byKey(const ValueKey('about-app-icon')), findsOneWidget);
     expect(find.text('Wizard Scorekeeper'), findsWidgets);
-    expect(find.text('1.1.1'), findsOneWidget);
+    expect(find.text('1.1.2'), findsOneWidget);
     expect(find.text('Contact: hummersoft@mailbox.org'), findsOneWidget);
   });
 }
