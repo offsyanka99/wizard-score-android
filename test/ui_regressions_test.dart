@@ -55,6 +55,26 @@ void main() {
     expect(find.text('Required'), findsWidgets);
   });
 
+  testWidgets('required and previous stay on one line on a phone', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final game = createGame(playerNames: <String>['Alice', 'Bob', 'Carol']);
+    await pumpScreen(tester, ScoringScreen(game: game));
+
+    await tapKey(tester, 'next-round');
+
+    expect(tester.takeException(), isNull);
+    _expectOneLine(tester, find.text('Previous'));
+    final required = find.text('Required');
+    expect(required, findsWidgets);
+    for (final element in required.evaluate()) {
+      _expectOneLine(tester, find.byWidget(element.widget));
+    }
+  });
+
   testWidgets('long player names do not overflow the scoring layout', (
     WidgetTester tester,
   ) async {
@@ -122,4 +142,19 @@ void main() {
     expect(find.text('1.2.0'), findsOneWidget);
     expect(find.text('Contact: hummersoft@mailbox.org'), findsOneWidget);
   });
+}
+
+void _expectOneLine(WidgetTester tester, Finder finder) {
+  expect(finder, findsOneWidget);
+  final text = tester.widget<Text>(finder);
+  final size = tester.getSize(finder);
+  final style = text.style ?? DefaultTextStyle.of(tester.element(finder)).style;
+  final painter = TextPainter(
+    text: TextSpan(text: text.data, style: style),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(tester.element(finder)),
+  )..layout();
+  expect(painter.computeLineMetrics().length, 1);
+  expect(size.height, lessThan(painter.height * 1.5));
+  expect(size.width + 1, greaterThanOrEqualTo(painter.width));
 }

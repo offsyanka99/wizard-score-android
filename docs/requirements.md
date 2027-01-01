@@ -111,4 +111,4 @@ See [review-2026-12.md](review-2026-12.md) for details.
 
 ---
 
-*Document version: 2.1 — 1 January 2027. App release 1.2.0 (version code 5).*
+*Document version: 2.1 — 1 January 2027. App release 1.2.1 (version code 6).*

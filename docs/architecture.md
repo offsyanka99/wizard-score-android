@@ -138,3 +138,12 @@ to Home and never to a stale form that could create a duplicate game. `HomeScree
 | Screens and flows | `scoring_screen_test`, `new_game_screen_test`, `phase5_test`, `ui_regressions_test`, `settings_test`, `widget_test` |
 
 Run everything with `flutter analyze && flutter test`.
+
+## Repository
+
+[@offsyanka99](https://github.com/offsyanka99) is the code owner for every path. The rule lives in
+`.github/CODEOWNERS`:
+
+```
+* @offsyanka99
+```

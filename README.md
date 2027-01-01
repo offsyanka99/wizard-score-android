@@ -4,7 +4,7 @@
 
 A modern, offline score pad for the **Wizard** card game, built with Flutter for Android and iOS.
 
-Current release: **1.2.0** (version code 5). See [CHANGELOG.md](CHANGELOG.md).
+Current release: **1.2.1** (version code 6). See [CHANGELOG.md](CHANGELOG.md).
 
 > **Scorekeeping only.** The app does not play the card game — it replaces the paper score sheet,
 > does the arithmetic, and keeps your game history.
@@ -69,6 +69,7 @@ last. The rules are also available in the app under **Settings → Scoring rules
 ## Project structure
 
 ```
+.github/CODEOWNERS        Default code owner for the whole repository (@offsyanka99)
 lib/
   main.dart                 App bootstrap, ProviderScope, theme mode
   models/                   Immutable domain models (Game, GameSession, RoundDraft, TrumpSuit, …)
@@ -139,6 +140,12 @@ data** on the home screen moves it to `wizard_scorekeeper.library.v1.backup` bef
 - [docs/review-2026-12.md](docs/review-2026-12.md) — December 2026 review: bugs found and fixed,
   UI modernization, dependency changes and recommendations.
 - [docs/requirements.md](docs/requirements.md) — original functional and technical requirements.
+
+## Code owners
+
+[@offsyanka99](https://github.com/offsyanka99) owns the whole repository. The rule is in
+[.github/CODEOWNERS](.github/CODEOWNERS) (`* @offsyanka99`), so GitHub requests that review on
+every pull request.
 
 ## License
 

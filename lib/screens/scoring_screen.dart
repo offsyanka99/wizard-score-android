@@ -532,35 +532,42 @@ class _ScoringScreenState extends State<ScoringScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: OutlinedButton.icon(
+                        flex: 5,
+                        child: OutlinedButton(
                           key: const ValueKey('previous-round'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
                           onPressed: roundIndex == 0 || !_inputsEnabled
                               ? null
                               : _previousRound,
-                          icon: const Icon(Icons.chevron_left),
-                          label: const Text('Previous'),
+                          child: const _OneLineButtonLabel(
+                            icon: Icons.chevron_left,
+                            label: 'Previous',
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        flex: 2,
-                        child: FilledButton.icon(
+                        flex: 6,
+                        child: FilledButton(
                           key: const ValueKey('next-round'),
+                          style: FilledButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
                           onPressed: _inputsEnabled ? _nextRound : null,
-                          iconAlignment: IconAlignment.end,
-                          icon: Icon(
-                            isLastRound
+                          child: _OneLineButtonLabel(
+                            icon: isLastRound
                                 ? Icons.flag_outlined
                                 : Icons.chevron_right,
-                          ),
-                          label: Text(
-                            _isFinishing
+                            label: _isFinishing
                                 ? 'Saving…'
                                 : _completed
                                 ? 'Completed'
                                 : isLastRound
                                 ? 'Finish game'
                                 : 'Next round',
+                            iconAtEnd: true,
                           ),
                         ),
                       ),
@@ -572,6 +579,40 @@ class _ScoringScreenState extends State<ScoringScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Icon plus label that stays on one line, shrinking the label if the button
+/// is narrower than the words.
+class _OneLineButtonLabel extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool iconAtEnd;
+
+  const _OneLineButtonLabel({
+    required this.icon,
+    required this.label,
+    this.iconAtEnd = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final iconWidget = Icon(icon);
+    final text = Flexible(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.center,
+        child: Text(label, maxLines: 1, softWrap: false),
+      ),
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (!iconAtEnd) ...[iconWidget, const SizedBox(width: 4)],
+        text,
+        if (iconAtEnd) ...[const SizedBox(width: 4), iconWidget],
+      ],
     );
   }
 }

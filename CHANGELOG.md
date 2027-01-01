@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] — 2027-01-01
+
+### Fixed
+
+- "Required" under a bid or tricks field stays on one line. The message sits under the whole stepper instead of the narrow input.
+- "Previous" on the scoring action bar stays on one line on a phone.
+
+### Changed
+
+- [@offsyanka99](https://github.com/offsyanka99) is the code owner for the whole repository
+  (`.github/CODEOWNERS`).
+
 ## [1.2.0] — 2027-01-01
 
 A full UI modernization, new features around the score pad, and a round of bug fixes.
