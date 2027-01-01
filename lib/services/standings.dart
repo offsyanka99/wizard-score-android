@@ -47,3 +47,17 @@ List<PlayerScore> winnersOf(List<PlayerScore> standings) {
     standings.where((entry) => entry.score == highestScore),
   );
 }
+
+/// Returns standard competition ranks ("1224") for sorted [standings], so
+/// tied players share a place.
+List<int> competitionRanks(List<PlayerScore> standings) {
+  final ranks = <int>[];
+  for (var index = 0; index < standings.length; index++) {
+    if (index > 0 && standings[index].score == standings[index - 1].score) {
+      ranks.add(ranks[index - 1]);
+    } else {
+      ranks.add(index + 1);
+    }
+  }
+  return List.unmodifiable(ranks);
+}

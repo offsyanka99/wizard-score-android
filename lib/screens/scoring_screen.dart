@@ -4,16 +4,29 @@ import '../models/game.dart';
 import '../models/game_session.dart';
 import '../models/player.dart';
 import '../models/round_draft.dart';
-import '../models/round_entry.dart';
 import '../services/game_storage.dart';
 import '../services/game_updates.dart';
-import '../services/scoring_engine.dart';
+import '../services/round_drafts.dart';
 import '../services/standings.dart';
+import '../theme/app_colors.dart';
 import '../widgets/animated_score_text.dart';
+import '../widgets/app_info.dart';
+import '../widgets/info_banner.dart';
+import '../widgets/keep_screen_on.dart';
+import '../widgets/number_stepper_field.dart';
+import '../widgets/player_avatar.dart';
 import '../widgets/standings_list.dart';
+import '../widgets/trump_picker.dart';
 import 'results_screen.dart';
+import 'score_sheet_screen.dart';
+
+enum _ScoringMenuAction { toggleNoEvenBids, rules }
 
 /// The main round-entry screen for an initialized game.
+///
+/// Every change is auto-saved. Drafts are the source of truth for what the
+/// player sees; a round is committed to the [Game] once it is complete and
+/// valid, so stored totals always match the visible score sheet.
 class ScoringScreen extends StatefulWidget {
   final Game game;
   final GameSession? session;
@@ -35,7 +48,6 @@ class _ScoringScreenState extends State<ScoringScreen> {
   late GameSession _session;
   late Game _game;
   late List<List<RoundDraft>> _drafts;
-  late final List<TextEditingController> _trumpControllers;
   bool _showIncompleteWarning = false;
   bool _showActualTotalWarning = false;
   bool _isFinishing = false;
@@ -50,20 +62,10 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _drafts = _session.drafts
         .map((round) => List<RoundDraft>.from(round))
         .toList();
-    _trumpControllers = List.generate(
-      _game.rounds.length,
-      (index) => TextEditingController(text: _session.trumpSuits[index]),
-    );
     _scheduleSave();
   }
 
-  @override
-  void dispose() {
-    for (final controller in _trumpControllers) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
+  bool get _inputsEnabled => !_isFinishing && !_completed;
 
   GameSession _sessionFor(Game game) {
     return GameSession(
@@ -76,18 +78,16 @@ class _ScoringScreenState extends State<ScoringScreen> {
     );
   }
 
-  GameSession _currentSession() => _sessionFor(_game);
-
   void _scheduleSave() {
-    if (_isFinishing || _completed || widget.storage == null) {
+    if (!_inputsEnabled || widget.storage == null) {
       return;
     }
-    _saveSession(_currentSession());
+    _saveSession(_sessionFor(_game));
   }
 
   Future<void> _saveSession(GameSession session) async {
     final storage = widget.storage;
-    if (_isFinishing || _completed || storage == null) {
+    if (!_inputsEnabled || storage == null) {
       return;
     }
     try {
@@ -105,21 +105,25 @@ class _ScoringScreenState extends State<ScoringScreen> {
     }
   }
 
+  void _clearFeedback() {
+    _showIncompleteWarning = false;
+    _showActualTotalWarning = false;
+    _persistenceError = null;
+  }
+
   void _updateDraft(int playerIndex, RoundDraft draft) {
-    if (_isFinishing || _completed) {
+    if (!_inputsEnabled) {
       return;
     }
     setState(() {
       _drafts[_game.currentRound][playerIndex] = draft;
-      _showIncompleteWarning = false;
-      _showActualTotalWarning = false;
-      _persistenceError = null;
+      _clearFeedback();
     });
     _scheduleSave();
   }
 
   void _updateTrumpNote(String value) {
-    if (_isFinishing || _completed) {
+    if (!_inputsEnabled) {
       return;
     }
     final notes = List<String>.from(_session.trumpSuits);
@@ -131,8 +135,8 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _scheduleSave();
   }
 
-  void _toggleNoEvenTotalBids(bool value) {
-    if (_isFinishing || _completed) {
+  void _setNoEvenTotalBids(bool value) {
+    if (!_inputsEnabled) {
       return;
     }
     setState(() {
@@ -142,381 +146,578 @@ class _ScoringScreenState extends State<ScoringScreen> {
     _scheduleSave();
   }
 
-  bool get _hasEvenTotalBids {
-    if (!_session.noEvenTotalBids) {
-      return false;
+  /// Commits a round when its drafts are valid, or clears a stale commit.
+  Game _syncRound(Game game, int roundIndex) {
+    final entries = completedEntries(_drafts[roundIndex], roundIndex);
+    if (entries != null) {
+      return recordRound(game, roundIndex, entries);
     }
-    var total = 0;
-    for (final draft in _drafts[_game.currentRound]) {
-      final bid = draft.bid;
-      if (bid == null ||
-          bid < 0 ||
-          bid > maxTricksForRound(_game.currentRound)) {
-        return false;
-      }
-      total += bid;
+    if (game.rounds[roundIndex].isNotEmpty) {
+      return clearRound(game, roundIndex);
     }
-    return total.isEven;
+    return game;
   }
 
-  static int? _scoreForDraft(RoundDraft draft, int maxTricks) {
-    final bid = draft.bid;
-    final actual = draft.actual;
-    if (bid == null ||
-        actual == null ||
-        bid < 0 ||
-        actual < 0 ||
-        bid > maxTricks ||
-        actual > maxTricks) {
-      return null;
-    }
-    return calculateRoundScore(bid, actual, maxTricks: maxTricks);
-  }
-
-  List<int> _totalsFromDrafts({int? throughRound}) {
-    final totals = List<int>.filled(_game.players.length, 0);
-    final lastRound = throughRound ?? _drafts.length - 1;
-    for (var roundIndex = 0; roundIndex <= lastRound; roundIndex++) {
-      final maxTricks = maxTricksForRound(roundIndex);
-      for (
-        var playerIndex = 0;
-        playerIndex < _game.players.length;
-        playerIndex++
-      ) {
-        final score = _scoreForDraft(
-          _drafts[roundIndex][playerIndex],
-          maxTricks,
-        );
-        if (score != null) {
-          totals[playerIndex] += score;
-        }
-      }
-    }
-    return totals;
-  }
-
-  int? _actualTotalForRound(int roundIndex) {
-    var total = 0;
-    for (final draft in _drafts[roundIndex]) {
-      final actual = draft.actual;
-      if (actual == null) {
-        return null;
-      }
-      total += actual;
-    }
-    return total;
-  }
-
-  List<RoundEntry> _entriesForRound(int roundIndex) {
-    final maxTricks = maxTricksForRound(roundIndex);
-    return List.generate(_game.players.length, (playerIndex) {
-      final draft = _drafts[roundIndex][playerIndex];
-      final bid = draft.bid;
-      final actual = draft.actual;
-      if (bid == null || actual == null) {
-        throw StateError('Cannot commit an incomplete round');
-      }
-      return RoundEntry(
-        bid: bid,
-        actual: actual,
-        roundScore: calculateRoundScore(bid, actual, maxTricks: maxTricks),
-      );
-    });
-  }
-
-  Future<void> _nextRound() async {
-    if (_isFinishing || _completed) {
-      return;
-    }
-    final form = _formKey.currentState;
-    if (form == null || !form.validate()) {
-      setState(() => _showIncompleteWarning = true);
-      return;
-    }
-
-    final roundIndex = _game.currentRound;
-    final actualTotal = _actualTotalForRound(roundIndex);
-    final expectedActualTotal = maxTricksForRound(roundIndex);
-    if (actualTotal == null || actualTotal != expectedActualTotal) {
-      setState(() => _showActualTotalWarning = true);
-      return;
-    }
-    final updatedGame = recordRound(
-      _game,
-      roundIndex,
-      _entriesForRound(roundIndex),
-    );
-    final updatedSession = _sessionFor(updatedGame);
-    final storage = widget.storage;
-
-    if (roundIndex == _game.rounds.length - 1) {
-      setState(() => _isFinishing = true);
-      if (storage != null) {
-        try {
-          // completeGame writes the final session and archives it in one operation.
-          await storage.completeGame(updatedSession);
-        } catch (_) {
-          if (mounted) {
-            setState(() {
-              _isFinishing = false;
-              _persistenceError =
-                  'Could not finish saving the game. Try again.';
-            });
-          }
-          return;
-        }
-      }
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _game = updatedGame;
-        _session = updatedSession;
-        _showIncompleteWarning = false;
-        _showActualTotalWarning = false;
-        _isFinishing = false;
-        _completed = true;
-        _persistenceError = null;
-      });
-      _showResults();
-      return;
-    }
-
-    final nextGame = moveToRound(updatedGame, roundIndex + 1);
-    final nextSession = _sessionFor(nextGame);
+  void _moveTo(Game game, int roundIndex) {
+    final moved = moveToRound(game, roundIndex);
     setState(() {
-      _game = nextGame;
-      _session = nextSession;
-      _showIncompleteWarning = false;
-      _showActualTotalWarning = false;
-      _persistenceError = null;
+      _game = moved;
+      _session = _sessionFor(moved);
+      _clearFeedback();
     });
     _scheduleSave();
   }
 
-  void _showResults() {
-    Navigator.of(context).push(
+  /// Validates the visible round and shows feedback when it is not ready.
+  bool _validateCurrentRound() {
+    final form = _formKey.currentState;
+    if (form == null || !form.validate()) {
+      setState(() => _showIncompleteWarning = true);
+      return false;
+    }
+    final roundIndex = _game.currentRound;
+    if (completedEntries(_drafts[roundIndex], roundIndex) == null) {
+      setState(() => _showActualTotalWarning = true);
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _nextRound() async {
+    if (!_inputsEnabled || !_validateCurrentRound()) {
+      return;
+    }
+    final roundIndex = _game.currentRound;
+    final updatedGame = _syncRound(_game, roundIndex);
+    if (roundIndex == _game.rounds.length - 1) {
+      await _finishGame(updatedGame);
+      return;
+    }
+    _moveTo(updatedGame, roundIndex + 1);
+  }
+
+  void _previousRound() {
+    final roundIndex = _game.currentRound;
+    if (!_inputsEnabled || roundIndex == 0) {
+      return;
+    }
+    _moveTo(_syncRound(_game, roundIndex), roundIndex - 1);
+  }
+
+  void _jumpToRound(int target) {
+    final current = _game.currentRound;
+    if (!_inputsEnabled || target == current) {
+      return;
+    }
+    if (target < current) {
+      _moveTo(_syncRound(_game, current), target);
+      return;
+    }
+    var game = _game;
+    for (var roundIndex = current; roundIndex < target; roundIndex++) {
+      final entries = completedEntries(_drafts[roundIndex], roundIndex);
+      if (entries == null) {
+        // Never skip past a round that still needs input.
+        if (roundIndex != current) {
+          _moveTo(game, roundIndex);
+        }
+        return;
+      }
+      game = recordRound(game, roundIndex, entries);
+    }
+    _moveTo(game, target);
+  }
+
+  Future<void> _finishGame(Game finishedGame) async {
+    final finishedSession = _sessionFor(finishedGame);
+    final storage = widget.storage;
+    setState(() => _isFinishing = true);
+    if (storage != null) {
+      try {
+        // completeGame writes the final session and archives it in one step.
+        await storage.completeGame(finishedSession);
+      } catch (_) {
+        if (mounted) {
+          setState(() {
+            _isFinishing = false;
+            _persistenceError = 'Could not finish saving the game. Try again.';
+          });
+        }
+        return;
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _game = finishedGame;
+      _session = finishedSession;
+      _isFinishing = false;
+      _completed = true;
+      _clearFeedback();
+    });
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (context) => ResultsScreen(
-          game: _game,
-          session: _session,
-          storage: widget.storage,
+          game: finishedGame,
+          session: finishedSession,
+          storage: storage,
         ),
       ),
     );
   }
 
-  void _previousRound() {
-    if (_isFinishing || _completed || _game.currentRound == 0) {
-      return;
+  Future<void> _openScoreSheet() async {
+    final current = _game.currentRound;
+    final furthest = firstOpenRound(_drafts);
+    final selected = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (context) => ScoreSheetScreen(
+          players: _game.players,
+          drafts: _drafts.map((round) => List.of(round)).toList(),
+          trumpSuits: _session.trumpSuits,
+          currentRound: current,
+          selectableThrough: _inputsEnabled
+              ? (furthest > current ? furthest : current)
+              : null,
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      _jumpToRound(selected);
     }
-    final previousGame = moveToRound(_game, _game.currentRound - 1);
-    final previousSession = _sessionFor(previousGame);
-    setState(() {
-      _game = previousGame;
-      _session = previousSession;
-      _showIncompleteWarning = false;
-      _showActualTotalWarning = false;
-      _persistenceError = null;
-    });
-    _scheduleSave();
+  }
+
+  void _onMenuSelected(_ScoringMenuAction action) {
+    switch (action) {
+      case _ScoringMenuAction.toggleNoEvenBids:
+        _setNoEvenTotalBids(!_session.noEvenTotalBids);
+      case _ScoringMenuAction.rules:
+        showScoringRulesSheet(context);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final currentRound = _game.currentRound;
-    final maxTricks = maxTricksForRound(currentRound);
-    final dealer = _game.players[_game.dealerIndex];
-    final totals = _totalsFromDrafts();
-    final runningTotals = _totalsFromDrafts(throughRound: currentRound);
-    final standings = calculateStandings(_game.players, totals);
-    final isLastRound = currentRound == _game.rounds.length - 1;
-    final inputsEnabled = !_isFinishing && !_completed;
+    final players = _game.players;
+    final roundIndex = _game.currentRound;
+    final roundCount = _game.rounds.length;
+    final maxTricks = maxTricksForRound(roundIndex);
+    final dealerIndex = _game.dealerIndex;
+    final firstBidderIndex = (dealerIndex + 1) % players.length;
+    final roundDrafts = _drafts[roundIndex];
+    final progress = RoundProgress.fromDrafts(roundDrafts, roundIndex);
+    final totals = totalsFromDrafts(_drafts, players.length);
+    final runningTotals = totalsFromDrafts(
+      _drafts,
+      players.length,
+      throughRound: roundIndex,
+    );
+    final standings = calculateStandings(players, totals);
+    final isLastRound = roundIndex == roundCount - 1;
+    final forbiddenBid = _session.noEvenTotalBids
+        ? forbiddenDealerBid(roundDrafts, dealerIndex, roundIndex)
+        : null;
+    final seatIndexById = <String, int>{
+      for (var index = 0; index < players.length; index++)
+        players[index].id: index,
+    };
 
-    return PopScope<void>(
-      canPop: !_isFinishing,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Scoring')),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Round ${currentRound + 1} of ${_game.rounds.length}',
-                      key: const ValueKey('round-header'),
-                      style: Theme.of(context).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Dealer: ${dealer.name}',
-                      key: const ValueKey('dealer'),
-                    ),
-                    Text('Cards per player: $maxTricks'),
-                  ],
-                ),
+    return KeepScreenOn(
+      child: PopScope<void>(
+        canPop: !_isFinishing,
+        child: Scaffold(
+          appBar: AppBar(
+            title: Text(
+              'Round ${roundIndex + 1} of $roundCount',
+              key: const ValueKey('round-header'),
+            ),
+            actions: [
+              IconButton(
+                key: const ValueKey('open-score-sheet'),
+                tooltip: 'Score sheet',
+                icon: const Icon(Icons.table_chart_outlined),
+                onPressed: _openScoreSheet,
               ),
-              const Divider(height: 1),
-              Expanded(
-                child: Form(
-                  key: _formKey,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  child: SingleChildScrollView(
-                    key: const ValueKey('round-content-scroll'),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              PopupMenuButton<_ScoringMenuAction>(
+                key: const ValueKey('scoring-menu'),
+                tooltip: 'More options',
+                onSelected: _onMenuSelected,
+                itemBuilder: (context) => [
+                  CheckedPopupMenuItem<_ScoringMenuAction>(
+                    key: const ValueKey('no-even-bids-scoring'),
+                    value: _ScoringMenuAction.toggleNoEvenBids,
+                    checked: _session.noEvenTotalBids,
+                    enabled: _inputsEnabled,
+                    child: const Text("Bids can't match tricks"),
+                  ),
+                  const PopupMenuItem<_ScoringMenuAction>(
+                    value: _ScoringMenuAction.rules,
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.menu_book_outlined),
+                      title: Text('Scoring rules'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            bottom: _RoundHeader(
+              roundIndex: roundIndex,
+              roundCount: roundCount,
+              dealerName: players[dealerIndex].name,
+              progress: progress,
+              ruleActive: _session.noEvenTotalBids,
+            ),
+          ),
+          body: SafeArea(
+            bottom: false,
+            child: Form(
+              key: _formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: SingleChildScrollView(
+                key: const ValueKey('round-content-scroll'),
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        TextField(
-                          key: ValueKey('trump-note-$currentRound'),
-                          controller: _trumpControllers[currentRound],
-                          enabled: inputsEnabled,
-                          decoration: const InputDecoration(
-                            labelText: 'Trump suit (optional)',
-                            border: OutlineInputBorder(),
-                          ),
+                        TrumpPicker(
+                          key: ValueKey('trump-picker-$roundIndex'),
+                          roundIndex: roundIndex,
+                          value: _session.trumpSuits[roundIndex],
+                          enabled: _inputsEnabled,
                           onChanged: _updateTrumpNote,
                         ),
-                        SwitchListTile(
-                          key: const ValueKey('no-even-bids-scoring'),
-                          title: const Text('No even total bids'),
-                          value: _session.noEvenTotalBids,
-                          onChanged: inputsEnabled
-                              ? null
-                              : _toggleNoEvenTotalBids,
-                        ),
-                        if (_hasEvenTotalBids) ...[
-                          Text(
-                            'Warning: total bids are even. Check the round before continuing.',
-                            key: const ValueKey('even-bids-warning'),
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        if (_showActualTotalWarning) ...[
-                          Text(
-                            'Actual tricks must add up to $maxTricks (the cards dealt).',
-                            key: const ValueKey('actual-total-warning'),
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
                         const SizedBox(height: 16),
-                        ...List.generate(_game.players.length, (playerIndex) {
-                          final player = _game.players[playerIndex];
-                          final draft = _drafts[currentRound][playerIndex];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: _PlayerRoundEditor(
-                              key: ValueKey('round-$currentRound-${player.id}'),
-                              roundIndex: currentRound,
-                              player: player,
-                              draft: draft,
-                              maxTricks: maxTricks,
-                              roundScore: _scoreForDraft(draft, maxTricks),
-                              runningTotal: runningTotals[playerIndex],
-                              enabled: inputsEnabled,
-                              onChanged: (updatedDraft) {
-                                _updateDraft(playerIndex, updatedDraft);
-                              },
+                        for (
+                          var playerIndex = 0;
+                          playerIndex < players.length;
+                          playerIndex++
+                        ) ...[
+                          _PlayerRoundCard(
+                            key: ValueKey(
+                              'round-$roundIndex-${players[playerIndex].id}',
                             ),
-                          );
-                        }),
-                        if (_showIncompleteWarning) ...[
-                          Text(
-                            'Complete all bid and actual fields before continuing.',
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                            roundIndex: roundIndex,
+                            seatIndex: playerIndex,
+                            player: players[playerIndex],
+                            draft: roundDrafts[playerIndex],
+                            maxTricks: maxTricks,
+                            roundScore: scoreForDraft(
+                              roundDrafts[playerIndex],
+                              maxTricks,
                             ),
+                            runningTotal: runningTotals[playerIndex],
+                            isDealer: playerIndex == dealerIndex,
+                            bidsFirst: playerIndex == firstBidderIndex,
+                            forbiddenBid: playerIndex == dealerIndex
+                                ? forbiddenBid
+                                : null,
+                            enabled: _inputsEnabled,
+                            onChanged: (draft) =>
+                                _updateDraft(playerIndex, draft),
                           ),
                           const SizedBox(height: 12),
                         ],
-                        if (_completed) ...[
-                          Text(
-                            'Game completed. No further edits are allowed.',
-                            key: const ValueKey('game-completed'),
-                          ),
-                          const SizedBox(height: 12),
-                          ElevatedButton(
-                            key: const ValueKey('view-completed-results'),
-                            onPressed: _showResults,
-                            child: const Text('View Results'),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        if (_persistenceError != null) ...[
-                          Text(
-                            _persistenceError!,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+                        const SizedBox(height: 4),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 16, 12, 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Text(
+                                    'Standings',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                StandingsList(
+                                  standings: standings,
+                                  seatIndexById: seatIndexById,
+                                ),
+                              ],
                             ),
                           ),
-                          TextButton(
-                            key: const ValueKey('retry-save'),
-                            onPressed: _isFinishing || _completed
-                                ? null
-                                : _scheduleSave,
-                            child: const Text('Retry save'),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton(
-                                key: const ValueKey('previous-round'),
-                                onPressed:
-                                    currentRound == 0 ||
-                                        _isFinishing ||
-                                        _completed
-                                    ? null
-                                    : _previousRound,
-                                style: ElevatedButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(52),
-                                ),
-                                child: const Text('Previous Round'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: ElevatedButton(
-                                key: const ValueKey('next-round'),
-                                onPressed: _isFinishing || _completed
-                                    ? null
-                                    : _nextRound,
-                                style: ElevatedButton.styleFrom(
-                                  minimumSize: const Size.fromHeight(52),
-                                ),
-                                child: Text(
-                                  _completed
-                                      ? 'Completed'
-                                      : _isFinishing
-                                      ? 'Saving…'
-                                      : isLastRound
-                                      ? 'Finish Game'
-                                      : 'Next Round',
-                                ),
-                              ),
-                            ),
-                          ],
                         ),
-                        const SizedBox(height: 24),
-                        Text(
-                          'Current standings',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        StandingsList(standings: standings),
                       ],
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+          bottomNavigationBar: _buildActionBar(
+            context,
+            roundIndex: roundIndex,
+            isLastRound: isLastRound,
+            maxTricks: maxTricks,
+            progress: progress,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildActionBar(
+    BuildContext context, {
+    required int roundIndex,
+    required bool isLastRound,
+    required int maxTricks,
+    required RoundProgress progress,
+  }) {
+    final banners = <Widget>[
+      if (_persistenceError != null)
+        InfoBanner(
+          tone: BannerTone.error,
+          message: _persistenceError!,
+          action: TextButton(
+            key: const ValueKey('retry-save'),
+            onPressed: _inputsEnabled ? _scheduleSave : null,
+            child: const Text('Retry'),
+          ),
+        ),
+      if (_showIncompleteWarning)
+        const InfoBanner(
+          tone: BannerTone.error,
+          textKey: ValueKey('incomplete-warning'),
+          message: 'Enter a valid bid and tricks for every player.',
+        ),
+      if (_showActualTotalWarning)
+        InfoBanner(
+          tone: BannerTone.error,
+          textKey: const ValueKey('actual-total-warning'),
+          message:
+              'Tricks must add up to $maxTricks (the cards dealt). '
+              'Entered: ${progress.trickTotal}.',
+        ),
+      if (_session.noEvenTotalBids && progress.bidsMatchTricks)
+        InfoBanner(
+          tone: BannerTone.warning,
+          textKey: const ValueKey('even-bids-warning'),
+          message:
+              "Bids add up to $maxTricks, but with this rule they can't "
+              'match the tricks. The dealer should change their bid.',
+        ),
+    ];
+
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final banner in banners) ...[
+                    banner,
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('previous-round'),
+                          onPressed: roundIndex == 0 || !_inputsEnabled
+                              ? null
+                              : _previousRound,
+                          icon: const Icon(Icons.chevron_left),
+                          label: const Text('Previous'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        flex: 2,
+                        child: FilledButton.icon(
+                          key: const ValueKey('next-round'),
+                          onPressed: _inputsEnabled ? _nextRound : null,
+                          iconAlignment: IconAlignment.end,
+                          icon: Icon(
+                            isLastRound
+                                ? Icons.flag_outlined
+                                : Icons.chevron_right,
+                          ),
+                          label: Text(
+                            _isFinishing
+                                ? 'Saving…'
+                                : _completed
+                                ? 'Completed'
+                                : isLastRound
+                                ? 'Finish game'
+                                : 'Next round',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pinned round context under the app bar: progress, dealer, and live sums.
+class _RoundHeader extends StatelessWidget implements PreferredSizeWidget {
+  final int roundIndex;
+  final int roundCount;
+  final String dealerName;
+  final RoundProgress progress;
+  final bool ruleActive;
+
+  const _RoundHeader({
+    required this.roundIndex,
+    required this.roundCount,
+    required this.dealerName,
+    required this.progress,
+    required this.ruleActive,
+  });
+
+  @override
+  Size get preferredSize => const Size.fromHeight(60);
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final colors = AppColors.of(context);
+    final maxTricks = progress.maxTricks;
+    final difference = progress.bidDifference;
+
+    var bidLabel = 'Bids ${progress.bidTotal}/$maxTricks';
+    Color? bidColor;
+    if (progress.allBidsEntered) {
+      if (difference > 0) {
+        bidLabel += ' · over by $difference';
+      } else if (difference < 0) {
+        bidLabel += ' · under by ${-difference}';
+      } else {
+        bidLabel += ' · even';
+        bidColor = ruleActive ? scheme.error : null;
+      }
+    }
+
+    Color? trickColor;
+    if (progress.trickTotal > maxTricks) {
+      trickColor = scheme.error;
+    } else if (progress.allTricksEntered && progress.trickTotal == maxTricks) {
+      trickColor = colors.success;
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      child: Column(
+        children: [
+          Semantics(
+            label: 'Game progress',
+            value: 'Round ${roundIndex + 1} of $roundCount',
+            child: ClipRRect(
+              borderRadius: const BorderRadius.all(Radius.circular(4)),
+              child: LinearProgressIndicator(
+                value: (roundIndex + 1) / roundCount,
+                minHeight: 6,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 32,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _HeaderChip(
+                    icon: Icons.back_hand_outlined,
+                    label: 'Dealer: $dealerName',
+                    textKey: const ValueKey('dealer'),
+                  ),
+                  _HeaderChip(
+                    icon: Icons.style_outlined,
+                    label: maxTricks == 1
+                        ? '1 card each'
+                        : '$maxTricks cards each',
+                    textKey: const ValueKey('cards-per-player'),
+                  ),
+                  _HeaderChip(
+                    icon: Icons.record_voice_over_outlined,
+                    label: bidLabel,
+                    textKey: const ValueKey('bid-summary'),
+                    color: bidColor,
+                  ),
+                  _HeaderChip(
+                    icon: Icons.emoji_events_outlined,
+                    label: 'Tricks ${progress.trickTotal}/$maxTricks',
+                    textKey: const ValueKey('trick-summary'),
+                    color: trickColor,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderChip extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Key textKey;
+  final Color? color;
+
+  const _HeaderChip({
+    required this.icon,
+    required this.label,
+    required this.textKey,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final foreground = color ?? theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHigh,
+          borderRadius: const BorderRadius.all(Radius.circular(16)),
+          border: color == null
+              ? null
+              : Border.all(color: color!.withValues(alpha: 0.6)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: foreground),
+              const SizedBox(width: 6),
+              AnimatedScoreText(
+                label,
+                textKey: textKey,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: foreground,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ],
@@ -527,34 +728,42 @@ class _ScoringScreenState extends State<ScoringScreen> {
   }
 }
 
-/// Edits one player's bid and actual tricks for the visible round.
-class _PlayerRoundEditor extends StatefulWidget {
+/// Edits one player's bid and tricks for the visible round.
+class _PlayerRoundCard extends StatefulWidget {
   final int roundIndex;
+  final int seatIndex;
   final Player player;
   final RoundDraft draft;
   final int maxTricks;
   final int? roundScore;
   final int runningTotal;
+  final bool isDealer;
+  final bool bidsFirst;
+  final int? forbiddenBid;
   final bool enabled;
   final ValueChanged<RoundDraft> onChanged;
 
-  const _PlayerRoundEditor({
+  const _PlayerRoundCard({
     super.key,
     required this.roundIndex,
+    required this.seatIndex,
     required this.player,
     required this.draft,
     required this.maxTricks,
     required this.roundScore,
     required this.runningTotal,
+    required this.isDealer,
+    required this.bidsFirst,
+    required this.forbiddenBid,
     required this.enabled,
     required this.onChanged,
   });
 
   @override
-  State<_PlayerRoundEditor> createState() => _PlayerRoundEditorState();
+  State<_PlayerRoundCard> createState() => _PlayerRoundCardState();
 }
 
-class _PlayerRoundEditorState extends State<_PlayerRoundEditor> {
+class _PlayerRoundCardState extends State<_PlayerRoundCard> {
   late final TextEditingController _bidController;
   late final TextEditingController _actualController;
 
@@ -581,88 +790,197 @@ class _PlayerRoundEditorState extends State<_PlayerRoundEditor> {
     );
   }
 
-  Widget _buildInput({
-    required TextEditingController controller,
-    required String label,
-    required String fieldKey,
-  }) {
-    return TextFormField(
-      key: ValueKey(fieldKey),
-      controller: controller,
-      enabled: widget.enabled,
-      keyboardType: TextInputType.number,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      ),
-      validator: (value) {
-        return _validateTrickValue(
-          value,
-          maxTricks: widget.maxTricks,
-          label: label,
-        );
-      },
-      onChanged: (_) => _notifyChanged(),
-    );
+  String? _validate(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return 'Required';
+    }
+    final parsed = int.tryParse(text);
+    if (parsed == null || parsed < 0) {
+      return 'Numbers only';
+    }
+    if (parsed > widget.maxTricks) {
+      return 'Max ${widget.maxTricks}';
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final player = widget.player;
+    final round = widget.roundIndex;
+    final forbidden = widget.forbiddenBid;
+    final bidIsForbidden = forbidden != null && widget.draft.bid == forbidden;
+
     return Card(
-      margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              widget.player.name,
-              style: Theme.of(context).textTheme.titleMedium,
+            Row(
+              children: [
+                PlayerAvatar(name: player.name, colorIndex: widget.seatIndex),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        player.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (widget.isDealer || widget.bidsFirst)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              if (widget.isDealer)
+                                _RoleBadge(
+                                  label: 'Dealer',
+                                  icon: Icons.back_hand_outlined,
+                                  background: scheme.tertiaryContainer,
+                                  foreground: scheme.onTertiaryContainer,
+                                ),
+                              if (widget.bidsFirst)
+                                _RoleBadge(
+                                  label: 'Bids first',
+                                  icon: Icons.looks_one_outlined,
+                                  background: scheme.secondaryContainer,
+                                  foreground: scheme.onSecondaryContainer,
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // Scores shrink instead of overflowing at large text sizes.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 170),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _ScorePill(
+                          score: widget.roundScore,
+                          textKey: ValueKey('round-score-$round-${player.id}'),
+                        ),
+                        const SizedBox(width: 10),
+                        AnimatedScoreText(
+                          'Total ${widget.runningTotal}',
+                          textKey: ValueKey(
+                            'running-total-$round-${player.id}',
+                          ),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: _buildInput(
+                  child: NumberStepperField(
+                    fieldKey: ValueKey('bid-$round-${player.id}'),
                     controller: _bidController,
                     label: 'Bid',
-                    fieldKey: 'bid-${widget.roundIndex}-${widget.player.id}',
+                    semanticSubject: "${player.name}'s",
+                    max: widget.maxTricks,
+                    enabled: widget.enabled,
+                    validator: _validate,
+                    onChanged: (_) => _notifyChanged(),
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: _buildInput(
+                  child: NumberStepperField(
+                    fieldKey: ValueKey('actual-$round-${player.id}'),
                     controller: _actualController,
-                    label: 'Actual',
-                    fieldKey: 'actual-${widget.roundIndex}-${widget.player.id}',
+                    label: 'Tricks',
+                    semanticSubject: "${player.name}'s",
+                    max: widget.maxTricks,
+                    enabled: widget.enabled,
+                    validator: _validate,
+                    onChanged: (_) => _notifyChanged(),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: AnimatedScoreText(
-                    'Round score: ${widget.roundScore ?? '—'}',
-                    textKey: ValueKey(
-                      'round-score-${widget.roundIndex}-${widget.player.id}',
-                    ),
+            if (forbidden != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  "Dealer can't bid $forbidden this round.",
+                  key: ValueKey('forbidden-bid-$round'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: bidIsForbidden
+                        ? scheme.error
+                        : scheme.onSurfaceVariant,
+                    fontWeight: bidIsForbidden ? FontWeight.w700 : null,
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: AnimatedScoreText(
-                    'Running total: ${widget.runningTotal}',
-                    textKey: ValueKey(
-                      'running-total-${widget.roundIndex}-${widget.player.id}',
-                    ),
-                  ),
-                ),
-              ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleBadge extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color background;
+  final Color foreground;
+
+  const _RoleBadge({
+    required this.label,
+    required this.icon,
+    required this.background,
+    required this.foreground,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: foreground),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: foreground, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),
@@ -671,17 +989,47 @@ class _PlayerRoundEditorState extends State<_PlayerRoundEditor> {
   }
 }
 
-String? _validateTrickValue(
-  String? value, {
-  required int maxTricks,
-  required String label,
-}) {
-  if (value == null || value.trim().isEmpty) {
-    return '$label is required';
+class _ScorePill extends StatelessWidget {
+  final int? score;
+  final Key textKey;
+
+  const _ScorePill({required this.score, required this.textKey});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final colors = AppColors.of(context);
+    final value = score;
+    final (background, foreground) = value == null
+        ? (scheme.surfaceContainerHighest, scheme.onSurfaceVariant)
+        : value > 0
+        ? (colors.successContainer, colors.onSuccessContainer)
+        : (scheme.errorContainer, scheme.onErrorContainer);
+    final text = value == null
+        ? '—'
+        : value > 0
+        ? '+$value'
+        : '$value';
+    return Tooltip(
+      message: 'Round score',
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: const BorderRadius.all(Radius.circular(12)),
+        ),
+        child: AnimatedScoreText(
+          text,
+          textKey: textKey,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: foreground,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    );
   }
-  final parsed = int.tryParse(value.trim());
-  if (parsed == null || parsed < 0 || parsed > maxTricks) {
-    return 'Enter a whole number from 0 to $maxTricks';
-  }
-  return null;
 }

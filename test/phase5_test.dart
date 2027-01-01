@@ -16,6 +16,8 @@ import 'package:wizard_scorekeeper/services/game_setup.dart';
 import 'package:wizard_scorekeeper/services/game_storage.dart';
 import 'package:wizard_scorekeeper/services/result_share.dart';
 
+import 'test_helpers.dart';
+
 final DateTime _phase5Timestamp = DateTime.utc(2025, 2, 3, 4, 5);
 
 Game _phase5Game({int roundCount = 1}) {
@@ -73,10 +75,14 @@ Future<void> _enterPhase5Text(
   String key,
   String value,
 ) async {
-  final field = find.byKey(ValueKey(key));
-  await tester.ensureVisible(field);
-  await tester.enterText(field, value);
-  await tester.pump();
+  await enterField(tester, find.byKey(ValueKey(key)), value);
+}
+
+Future<void> _fillNames(WidgetTester tester, int count) async {
+  final nameFields = find.byType(TextFormField);
+  for (var index = 0; index < count; index++) {
+    await enterField(tester, nameFields.at(index), 'Player ${index + 1}');
+  }
 }
 
 void main() {
@@ -105,22 +111,40 @@ void main() {
     );
   });
 
-  test('share text contains sorted standings and optional notes', () {
+  test('share text contains ranked standings and optional notes', () {
     final session = _phase5Session(
       'share',
       noEvenTotalBids: true,
       trumpSuits: <String>['Hearts'],
     );
-    final text = ResultShare().buildText(
+    final text = const ResultShare().buildText(
       session.game,
       noEvenTotalBids: session.noEvenTotalBids,
       trumpSuits: session.trumpSuits,
     );
 
     expect(text, contains('Final standings:'));
-    expect(text, contains('Alice: 0'));
-    expect(text, contains('Optional rule: no even total bids.'));
+    expect(text, contains('1. Alice: 0'));
+    // Tied players share a place.
+    expect(text, contains('1. Bob: 0'));
+    expect(text, contains('Joint winners: Alice, Bob, Carol'));
+    expect(
+      text,
+      contains("Optional rule: total bids can't equal the tricks in a round."),
+    );
     expect(text, contains('Round 1: Hearts'));
+  });
+
+  test('share text names a single winner', () {
+    final text = const ResultShare().buildText(
+      _completedPhase5Session('won').game,
+    );
+
+    expect(text, contains('1. Alice: 30'));
+    expect(text, contains('2. Bob: 20'));
+    expect(text, contains('2. Carol: 20'));
+    expect(text, contains('Winner: Alice'));
+    expect(text, isNot(contains('Optional rule')));
   });
 
   testWidgets('results screen uses the platform share handler', (
@@ -132,15 +156,14 @@ void main() {
       trumpSuits: <String>['Hearts'],
     );
     String? sharedText;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ResultsScreen(
-          game: session.game,
-          session: session,
-          shareTextHandler: (text) async {
-            sharedText = text;
-          },
-        ),
+    await pumpScreen(
+      tester,
+      ResultsScreen(
+        game: session.game,
+        session: session,
+        shareTextHandler: (text) async {
+          sharedText = text;
+        },
       ),
     );
 
@@ -154,22 +177,79 @@ void main() {
     expect(sharedText!, contains('Round 1: Hearts'));
   });
 
+  testWidgets('results screen reports share failures', (
+    WidgetTester tester,
+  ) async {
+    final session = _completedPhase5Session('fails');
+    await pumpScreen(
+      tester,
+      ResultsScreen(
+        game: session.game,
+        session: session,
+        shareTextHandler: (text) async => throw StateError('no share sheet'),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('share-results')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Could not share results.'), findsOneWidget);
+  });
+
   testWidgets('past game tiles open the saved results', (
     WidgetTester tester,
   ) async {
     final storage = await _phase5Storage();
     await storage.startNewGame(_completedPhase5Session('old'));
     await storage.startNewGame(_phase5Session('active'));
-    await tester.pumpWidget(MaterialApp(home: HomeScreen(storage: storage)));
+    await pumpScreen(tester, HomeScreen(storage: storage));
     await tester.pumpAndSettle();
 
-    final viewButton = find.byKey(const ValueKey('view-past-old'));
-    await tester.ensureVisible(viewButton);
-    await tester.tap(viewButton);
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'view-past-old');
 
     expect(find.byType(ResultsScreen), findsOneWidget);
     expect(find.text('Back to History'), findsOneWidget);
+  });
+
+  testWidgets('finished games can be reopened to correct scores', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _phase5Storage();
+    await storage.completeGame(_completedPhase5Session('done'));
+    final session = (await storage.loadLibrary()).pastGames.single;
+    await pumpScreen(
+      tester,
+      ResultsScreen(game: session.game, session: session, storage: storage),
+    );
+
+    await tapKey(tester, 'reopen-game');
+    await tapKey(tester, 'reopen-confirm');
+
+    expect(find.byType(ScoringScreen), findsOneWidget);
+    expect(find.text('Round 1 of 1'), findsOneWidget);
+    final library = await storage.loadLibrary();
+    expect(library.currentGame?.id, 'done');
+    expect(library.pastGames, isEmpty);
+  });
+
+  testWidgets('play again starts setup with the same players', (
+    WidgetTester tester,
+  ) async {
+    final session = _completedPhase5Session('rematch');
+    await pumpScreen(
+      tester,
+      ResultsScreen(game: session.game, session: session),
+    );
+
+    await tapKey(tester, 'play-again');
+
+    expect(find.byType(NewGameScreen), findsOneWidget);
+    for (final (index, name) in ['Alice', 'Bob', 'Carol'].indexed) {
+      final field = tester.widget<TextFormField>(
+        find.byKey(ValueKey('player-name-$index')),
+      );
+      expect(field.controller?.text, name);
+    }
   });
 
   testWidgets('unfinished past games resume without losing the active game', (
@@ -178,14 +258,11 @@ void main() {
     final storage = await _phase5Storage();
     await storage.startNewGame(_phase5Session('unfinished'));
     await storage.startNewGame(_phase5Session('active'));
-    await tester.pumpWidget(MaterialApp(home: HomeScreen(storage: storage)));
+    await pumpScreen(tester, HomeScreen(storage: storage));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('In progress · Round 1 of 1'), findsOneWidget);
-    final viewButton = find.byKey(const ValueKey('view-past-unfinished'));
-    await tester.ensureVisible(viewButton);
-    await tester.tap(viewButton);
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'view-past-unfinished');
 
     expect(find.byType(ScoringScreen), findsOneWidget);
     expect(find.byType(ResultsScreen), findsNothing);
@@ -200,87 +277,119 @@ void main() {
     WidgetTester tester,
   ) async {
     final storage = await _phase5Storage();
-    await tester.pumpWidget(MaterialApp(home: NewGameScreen(storage: storage)));
-    final nameFields = find.byType(TextFormField);
-    for (var index = 0; index < 3; index++) {
-      await tester.ensureVisible(nameFields.at(index));
-      await tester.enterText(nameFields.at(index), 'Player ${index + 1}');
-    }
-    await tester.tap(find.byKey(const Key('no-even-bids')));
-    await tester.pump();
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
-    await tester.pumpAndSettle();
+    await pumpScreen(tester, NewGameScreen(storage: storage));
+    await _fillNames(tester, 3);
+    await tapKey(tester, 'no-even-bids');
+    await tapKey(tester, 'start-game');
 
     final library = await storage.loadLibrary();
     expect(library.currentGame?.noEvenTotalBids, isTrue);
   });
 
-  testWidgets('setup is editable again after returning from scoring', (
+  testWidgets('back from scoring returns home instead of the setup form', (
     WidgetTester tester,
   ) async {
     final storage = await _phase5Storage();
-    await tester.pumpWidget(MaterialApp(home: HomeScreen(storage: storage)));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('new-game')));
-    await tester.pumpAndSettle();
+    await pumpApp(tester, storage: storage);
+    await tapKey(tester, 'new-game');
 
-    final nameFields = find.byType(TextFormField);
-    for (var index = 0; index < 3; index++) {
-      await tester.ensureVisible(nameFields.at(index));
-      await tester.enterText(nameFields.at(index), 'Player ${index + 1}');
-    }
-    await tester.ensureVisible(find.text('Start Game'));
-    await tester.tap(find.text('Start Game'));
-    await tester.pumpAndSettle();
+    await _fillNames(tester, 3);
+    await tapKey(tester, 'start-game');
     expect(find.byType(ScoringScreen), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    expect(find.byType(NewGameScreen), findsOneWidget);
-    expect(find.text('Starting…'), findsNothing);
-    final startButton = tester.widget<ElevatedButton>(
-      find.ancestor(
-        of: find.text('Start Game'),
-        matching: find.byType(ElevatedButton),
-      ),
-    );
-    expect(startButton.onPressed, isNotNull);
+    expect(find.byType(NewGameScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('Current game'), findsOneWidget);
+    final library = await storage.loadLibrary();
+    expect(library.pastGames, isEmpty);
   });
 
-  testWidgets('trump notes auto-save and even-bids warning is non-blocking', (
+  testWidgets(
+    'trump quick picks auto-save and the rule warning is non-blocking',
+    (WidgetTester tester) async {
+      final storage = await _phase5Storage();
+      final session = _phase5Session(
+        'notes',
+        roundCount: 2,
+        noEvenTotalBids: true,
+      );
+      await pumpScreen(
+        tester,
+        ScoringScreen(game: session.game, session: session, storage: storage),
+      );
+      await tester.pump();
+
+      await tapKey(tester, 'trump-0-hearts');
+      // One card is dealt in round 1, so bids of 1 + 0 + 0 match the tricks.
+      await _enterPhase5Text(tester, 'bid-0-player-2', '1');
+      await _enterPhase5Text(tester, 'bid-0-player-3', '0');
+      expect(
+        textOf(tester, 'forbidden-bid-0'),
+        "Dealer can't bid 0 this round.",
+      );
+      await _enterPhase5Text(tester, 'bid-0-player-1', '0');
+
+      expect(find.byKey(const ValueKey('even-bids-warning')), findsOneWidget);
+      expect(buttonByKey(tester, 'next-round').onPressed, isNotNull);
+      final library = await storage.loadLibrary();
+      expect(library.currentGame?.trumpSuits[0], 'Hearts');
+      expect(library.currentGame?.noEvenTotalBids, isTrue);
+    },
+  );
+
+  testWidgets('bids that miss the tricks do not trigger the rule warning', (
     WidgetTester tester,
   ) async {
-    final storage = await _phase5Storage();
-    final session = _phase5Session(
-      'notes',
-      roundCount: 2,
-      noEvenTotalBids: true,
+    final session = _phase5Session('parity', noEvenTotalBids: true);
+    await pumpScreen(
+      tester,
+      ScoringScreen(game: session.game, session: session),
     );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ScoringScreen(
-          game: session.game,
-          session: session,
-          storage: storage,
-        ),
-      ),
-    );
-    await tester.pump();
 
-    await _enterPhase5Text(tester, 'trump-note-0', 'Hearts');
+    // A total of 0 is even but differs from the 1 card dealt.
     for (var playerIndex = 0; playerIndex < 3; playerIndex++) {
       await _enterPhase5Text(tester, 'bid-0-player-${playerIndex + 1}', '0');
     }
 
-    expect(find.byKey(const ValueKey('even-bids-warning')), findsOneWidget);
-    final nextButton = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('next-round')),
+    expect(find.byKey(const ValueKey('even-bids-warning')), findsNothing);
+  });
+
+  testWidgets('custom trump notes are kept as free text', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _phase5Storage();
+    final session = _phase5Session('custom');
+    await pumpScreen(
+      tester,
+      ScoringScreen(game: session.game, session: session, storage: storage),
     );
-    expect(nextButton.onPressed, isNotNull);
+    await tester.pump();
+
+    await tapKey(tester, 'trump-0-other');
+    await _enterPhase5Text(tester, 'trump-note-0', 'Blue (Humans)');
+
     final library = await storage.loadLibrary();
-    expect(library.currentGame?.trumpSuits[0], 'Hearts');
+    expect(library.currentGame?.trumpSuits[0], 'Blue (Humans)');
+  });
+
+  testWidgets('the rule can be toggled during a game', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _phase5Storage();
+    final session = _phase5Session('toggle');
+    await pumpScreen(
+      tester,
+      ScoringScreen(game: session.game, session: session, storage: storage),
+    );
+    await tester.pump();
+
+    await tapKey(tester, 'scoring-menu');
+    await tapKey(tester, 'no-even-bids-scoring');
+
+    final library = await storage.loadLibrary();
     expect(library.currentGame?.noEvenTotalBids, isTrue);
   });
 }

@@ -22,6 +22,9 @@ class GameStorageException implements Exception {
 class GameStorage {
   static const String preferencesKey = 'wizard_scorekeeper.library.v1';
 
+  /// Where unreadable data is kept by [resetLibrary] so it is never destroyed.
+  static const String backupKey = '$preferencesKey.backup';
+
   final SharedPreferences _preferences;
   final DateTime Function() _now;
   Future<void> _pendingWrite = Future<void>.value();
@@ -98,6 +101,22 @@ class GameStorage {
     });
   }
 
+  /// Moves the stored library aside so the app can start over after the saved
+  /// data became unreadable. The raw data is kept under [backupKey].
+  Future<void> resetLibrary() {
+    return _enqueue(() async {
+      try {
+        final raw = _preferences.get(preferencesKey);
+        if (raw is String) {
+          await _preferences.setString(backupKey, raw);
+        }
+        await _preferences.remove(preferencesKey);
+      } on Object {
+        throw const GameStorageException('Could not reset saved games.');
+      }
+    });
+  }
+
   Future<GameLibrary> _readLibrary() async {
     try {
       final source = _preferences.getString(preferencesKey);
@@ -105,8 +124,6 @@ class GameStorage {
         return GameLibrary();
       }
       return decodeGameLibrary(source);
-    } on FormatException {
-      throw const GameStorageException('Saved games could not be read.');
     } on Object {
       throw const GameStorageException('Saved games could not be read.');
     }

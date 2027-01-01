@@ -206,4 +206,18 @@ void main() {
       throwsA(isA<GameStorageException>()),
     );
   });
+
+  test('resetLibrary backs up unreadable data and starts empty', () async {
+    final storage = await _storage(
+      initialValues: {GameStorage.preferencesKey: 'not valid JSON'},
+    );
+
+    await storage.resetLibrary();
+    final library = await storage.loadLibrary();
+    final preferences = await SharedPreferences.getInstance();
+
+    expect(library.currentGame, isNull);
+    expect(library.pastGames, isEmpty);
+    expect(preferences.getString(GameStorage.backupKey), 'not valid JSON');
+  });
 }

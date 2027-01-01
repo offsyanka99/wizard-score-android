@@ -88,6 +88,27 @@ The app will be built with **Flutter** to support both Android and iOS from the 
 - Custom themes
 - Quick score entry widgets
 
+## 6. Implementation Status (v1.2.0)
+
+| Requirement | Status |
+|-------------|--------|
+| 3–6 players, names, optional starting dealer | Done (plus random dealer and duplicate-name check) |
+| Standard game lengths | Done |
+| Custom number of rounds | Not implemented |
+| Bid/actual entry, automatic scoring, running totals | Done (steppers + typing) |
+| Standings, dealer marker, trump note | Done (trump quick picks + free text) |
+| Sequential rounds, edit previous rounds | Done (Previous and score-sheet jump) |
+| Final scores and winner(s) | Done (ties share places) |
+| Save/load games | Done (auto-save, resume, history, corrupt-data recovery) |
+| Dark/light theme | Done (system/light/dark setting) |
+| Game history and statistics | Done |
+| Export/share results | Done (text share) |
+| Optional "even bids" rule | Done as a non-blocking warning: total bids may not equal the cards dealt |
+| Custom themes | Theme mode only |
+| Quick score entry widgets | Done (− / + steppers) |
+
+See [review-2026-12.md](review-2026-12.md) for details.
+
 ---
 
-*Document version: 2.0 — December 2026 (Flutter scorekeeper)*
+*Document version: 2.1 — 1 January 2027. App release 1.2.0 (version code 5).*

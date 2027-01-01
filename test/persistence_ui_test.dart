@@ -1,8 +1,6 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wizard_scorekeeper/main.dart';
 import 'package:wizard_scorekeeper/models/game.dart';
 import 'package:wizard_scorekeeper/models/game_library.dart';
 import 'package:wizard_scorekeeper/models/game_session.dart';
@@ -13,6 +11,8 @@ import 'package:wizard_scorekeeper/screens/scoring_screen.dart';
 import 'package:wizard_scorekeeper/services/game_json.dart';
 import 'package:wizard_scorekeeper/services/game_setup.dart';
 import 'package:wizard_scorekeeper/services/game_storage.dart';
+
+import 'test_helpers.dart';
 
 final DateTime _timestamp = DateTime.utc(2025, 1, 2, 3, 4);
 
@@ -40,27 +40,24 @@ Future<GameStorage> _storage({
   return GameStorage(preferences, now: () => _timestamp);
 }
 
-Future<void> _pumpHome(WidgetTester tester, GameStorage storage) async {
-  await tester.pumpWidget(ProviderScope(child: MyApp(storage: storage)));
-  await tester.pumpAndSettle();
-}
-
 Future<void> _enterValue(
   WidgetTester tester,
   String fieldKey,
   String value,
 ) async {
-  final field = find.byKey(ValueKey(fieldKey));
-  await tester.ensureVisible(field);
-  await tester.enterText(field, value);
-  await tester.pump();
+  await enterField(tester, find.byKey(ValueKey(fieldKey)), value);
 }
 
-Future<void> _tapKey(WidgetTester tester, String key) async {
-  final button = find.byKey(ValueKey(key));
-  await tester.ensureVisible(button);
-  await tester.tap(button);
-  await tester.pumpAndSettle();
+Future<void> _pumpScoring(
+  WidgetTester tester,
+  GameSession session,
+  GameStorage storage,
+) async {
+  await pumpScreen(
+    tester,
+    ScoringScreen(game: session.game, session: session, storage: storage),
+  );
+  await tester.pump();
 }
 
 void main() {
@@ -70,12 +67,11 @@ void main() {
     final storage = await _storage();
     await storage.saveCurrentGame(_session('saved'));
 
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
 
     expect(find.text('Current game'), findsOneWidget);
-    expect(find.byKey(const ValueKey('resume-game')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('resume-game')));
-    await tester.pumpAndSettle();
+    expect(find.text('3 players · Round 1 of 1'), findsOneWidget);
+    await tapKey(tester, 'resume-game');
 
     expect(find.byType(ScoringScreen), findsOneWidget);
     final screen = tester.widget<ScoringScreen>(find.byType(ScoringScreen));
@@ -87,10 +83,9 @@ void main() {
   ) async {
     final storage = await _storage();
     await storage.saveCurrentGame(_session('saved'));
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
 
-    await tester.tap(find.byKey(const ValueKey('new-game')));
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'new-game');
     expect(
       find.text('Your current game will be kept in Past games. Continue?'),
       findsOneWidget,
@@ -109,9 +104,8 @@ void main() {
     expect(find.byType(NewGameScreen), findsNothing);
     expect(find.text('Current game'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('new-game')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start New Game'));
+    await tapKey(tester, 'new-game');
+    await tester.tap(find.text('Start new game'));
     await tester.pumpAndSettle();
     expect(find.byType(NewGameScreen), findsOneWidget);
 
@@ -123,21 +117,38 @@ void main() {
     expect(library.pastGames, isEmpty);
   });
 
+  testWidgets('new game offers the players of the last game', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _storage();
+    await storage.saveCurrentGame(_session('saved'));
+    await pumpApp(tester, storage: storage);
+
+    await tapKey(tester, 'new-game');
+    await tapKey(tester, 'new-game-confirm');
+    await tapKey(tester, 'reuse-players');
+
+    for (final (index, name) in ['Alice', 'Bob', 'Carol'].indexed) {
+      final field = tester.widget<TextFormField>(
+        find.byKey(ValueKey('player-name-$index')),
+      );
+      expect(field.controller?.text, name);
+    }
+  });
+
   testWidgets('past games can be deleted only after confirmation', (
     WidgetTester tester,
   ) async {
     final storage = await _storage();
     await storage.startNewGame(_session('old'));
     await storage.startNewGame(_session('active'));
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
 
     expect(find.text('Past games'), findsOneWidget);
-    final deleteKey = ValueKey('delete-past-old');
+    const deleteKey = ValueKey('delete-past-old');
     expect(find.byKey(deleteKey), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(deleteKey));
-    await tester.tap(find.byKey(deleteKey));
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'delete-past-old');
     expect(find.text('This action cannot be undone.'), findsOneWidget);
     final cancelRect = tester.getRect(
       find.byKey(const ValueKey('delete-cancel')),
@@ -151,12 +162,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(deleteKey), findsOneWidget);
 
-    await tester.ensureVisible(find.byKey(deleteKey));
-    await tester.tap(find.byKey(deleteKey));
-    await tester.pumpAndSettle();
+    await tapKey(tester, 'delete-past-old');
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(find.byKey(deleteKey), findsNothing);
+    expect(find.text('Game deleted.'), findsOneWidget);
 
     final library = await storage.loadLibrary();
     expect(library.currentGame?.id, 'active');
@@ -167,16 +177,13 @@ void main() {
     WidgetTester tester,
   ) async {
     final storage = await _storage();
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
 
     expect(
       find.text('No saved games yet. Start a new game to begin.'),
       findsOneWidget,
     );
-    final button = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('new-game')),
-    );
-    expect(button.onPressed, isNotNull);
+    expect(buttonByKey(tester, 'new-game').onPressed, isNotNull);
   });
 
   testWidgets('home reports corrupt saved data without crashing', (
@@ -185,14 +192,11 @@ void main() {
     final storage = await _storage(
       initialValues: {GameStorage.preferencesKey: 'not valid JSON'},
     );
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
 
     expect(find.text('Could not load saved games.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
-    final button = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('new-game')),
-    );
-    expect(button.onPressed, isNull);
+    expect(buttonByKey(tester, 'new-game').onPressed, isNull);
   });
 
   testWidgets('home Retry reloads repaired saved data', (
@@ -201,7 +205,7 @@ void main() {
     final storage = await _storage(
       initialValues: {GameStorage.preferencesKey: 'not valid JSON'},
     );
-    await _pumpHome(tester, storage);
+    await pumpApp(tester, storage: storage);
     expect(find.text('Could not load saved games.'), findsOneWidget);
 
     final preferences = await SharedPreferences.getInstance();
@@ -219,21 +223,29 @@ void main() {
     );
   });
 
-  testWidgets('partial bid and actual drafts are auto-saved', (
+  testWidgets('corrupt saved data can be reset and is kept as a backup', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _storage(
+      initialValues: {GameStorage.preferencesKey: 'not valid JSON'},
+    );
+    await pumpApp(tester, storage: storage);
+
+    await tapKey(tester, 'reset-saved-data');
+    await tapKey(tester, 'reset-confirm');
+
+    expect(find.text('Could not load saved games.'), findsNothing);
+    expect(buttonByKey(tester, 'new-game').onPressed, isNotNull);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString(GameStorage.backupKey), 'not valid JSON');
+  });
+
+  testWidgets('partial bid and tricks drafts are auto-saved', (
     WidgetTester tester,
   ) async {
     final storage = await _storage();
     final session = _session('draft');
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ScoringScreen(
-          game: session.game,
-          session: session,
-          storage: storage,
-        ),
-      ),
-    );
-    await tester.pump();
+    await _pumpScoring(tester, session, storage);
 
     await _enterValue(tester, 'bid-0-player-1', '1');
     await _enterValue(tester, 'actual-0-player-2', '0');
@@ -251,16 +263,7 @@ void main() {
   ) async {
     final storage = await _storage();
     final session = _session('editable', roundCount: 2);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ScoringScreen(
-          game: session.game,
-          session: session,
-          storage: storage,
-        ),
-      ),
-    );
-    await tester.pump();
+    await _pumpScoring(tester, session, storage);
 
     final values = [
       [1, 1],
@@ -276,19 +279,66 @@ void main() {
         '${values[playerIndex][1]}',
       );
     }
-    await _tapKey(tester, 'next-round');
-    await _tapKey(tester, 'previous-round');
+    await tapKey(tester, 'next-round');
+    await tapKey(tester, 'previous-round');
 
     await _enterValue(tester, 'actual-0-player-1', '0');
     await _enterValue(tester, 'actual-0-player-2', '1');
     var library = await storage.loadLibrary();
     expect(library.currentGame?.drafts[0][0].actualText, '0');
 
-    await _tapKey(tester, 'next-round');
+    await tapKey(tester, 'next-round');
     library = await storage.loadLibrary();
     expect(library.currentGame?.game.currentRound, 1);
     expect(library.currentGame?.game.rounds[0][0].actual, 0);
     expect(library.currentGame?.game.totals, [-10, -10, 20]);
+  });
+
+  testWidgets('leaving an edited round keeps stored totals in sync', (
+    WidgetTester tester,
+  ) async {
+    final storage = await _storage();
+    final session = _session('synced', roundCount: 3);
+    await _pumpScoring(tester, session, storage);
+
+    Future<void> enterRound(int round, List<List<int>> values) async {
+      for (var playerIndex = 0; playerIndex < values.length; playerIndex++) {
+        final playerId = 'player-${playerIndex + 1}';
+        await _enterValue(
+          tester,
+          'bid-$round-$playerId',
+          '${values[playerIndex][0]}',
+        );
+        await _enterValue(
+          tester,
+          'actual-$round-$playerId',
+          '${values[playerIndex][1]}',
+        );
+      }
+    }
+
+    await enterRound(0, [
+      [1, 1],
+      [0, 0],
+      [0, 0],
+    ]);
+    await tapKey(tester, 'next-round');
+    await enterRound(1, [
+      [2, 2],
+      [0, 0],
+      [0, 0],
+    ]);
+    await tapKey(tester, 'next-round');
+
+    // Correct round 2 and leave it with Previous instead of Next.
+    await tapKey(tester, 'previous-round');
+    await _enterValue(tester, 'actual-1-player-1', '1');
+    await _enterValue(tester, 'actual-1-player-2', '1');
+    await tapKey(tester, 'previous-round');
+
+    final library = await storage.loadLibrary();
+    expect(library.currentGame?.game.currentRound, 0);
+    expect(library.currentGame?.game.totals, [20, 10, 40]);
   });
 
   testWidgets('finishing a game archives it and clears current game', (
@@ -296,16 +346,7 @@ void main() {
   ) async {
     final storage = await _storage();
     final session = _session('finished');
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ScoringScreen(
-          game: session.game,
-          session: session,
-          storage: storage,
-        ),
-      ),
-    );
-    await tester.pump();
+    await _pumpScoring(tester, session, storage);
 
     for (var playerIndex = 0; playerIndex < 3; playerIndex++) {
       final playerId = 'player-${playerIndex + 1}';
@@ -316,31 +357,16 @@ void main() {
         playerIndex == 0 ? '1' : '0',
       );
     }
-    await _tapKey(tester, 'next-round');
+    await tapKey(tester, 'next-round');
 
     expect(find.byType(ResultsScreen), findsOneWidget);
+    // The finished game cannot be edited by navigating back to it.
+    expect(find.byType(ScoringScreen), findsNothing);
     final library = await storage.loadLibrary();
     expect(library.currentGame, isNull);
     expect(library.pastGames, hasLength(1));
     expect(library.pastGames.single.id, 'finished');
     expect(library.pastGames.single.game.rounds.single, hasLength(3));
-
-    final backButton = find.text('Back to Scoring');
-    await tester.ensureVisible(backButton);
-    await tester.tap(backButton);
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('game-completed')), findsOneWidget);
-    final bidField = tester.widget<TextFormField>(
-      find.byKey(const ValueKey('bid-0-player-1')),
-    );
-    expect(bidField.enabled, isFalse);
-    final nextButton = tester.widget<ElevatedButton>(
-      find.byKey(const ValueKey('next-round')),
-    );
-    expect(nextButton.onPressed, isNull);
-    final afterBack = await storage.loadLibrary();
-    expect(afterBack.currentGame, isNull);
-    expect(afterBack.pastGames.single.id, 'finished');
+    expect(library.pastGames.single.isComplete, isTrue);
   });
 }

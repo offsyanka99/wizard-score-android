@@ -100,4 +100,35 @@ void main() {
 
     expect(() => recordRound(game, 0, entries), throwsArgumentError);
   });
+
+  test('clearRound removes a commit and recalculates totals', () {
+    final game = recordRound(
+      createGame(playerNames: ['Alice', 'Bob', 'Carol']),
+      0,
+      const [
+        RoundEntry(bid: 1, actual: 1, roundScore: 30),
+        RoundEntry(bid: 0, actual: 0, roundScore: 20),
+        RoundEntry(bid: 0, actual: 0, roundScore: 20),
+      ],
+    );
+
+    final cleared = clearRound(game, 0);
+
+    expect(cleared.rounds[0], isEmpty);
+    expect(cleared.totals, [0, 0, 0]);
+    expect(game.totals, [30, 20, 20]);
+    expect(() => clearRound(game, 99), throwsArgumentError);
+  });
+
+  test('dealerForRound follows the rotation from any position', () {
+    final game = moveToRound(
+      createGame(playerNames: ['Alice', 'Bob', 'Carol'], dealerIndex: 1),
+      4,
+    );
+
+    expect(dealerForRound(game, 0), 1);
+    expect(dealerForRound(game, 1), 2);
+    expect(dealerForRound(game, 2), 0);
+    expect(dealerForRound(game, 4), game.dealerIndex);
+  });
 }

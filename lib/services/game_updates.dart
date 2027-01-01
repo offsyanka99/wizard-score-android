@@ -59,6 +59,34 @@ Game recordRound(Game game, int roundIndex, List<RoundEntry> entries) {
   );
 }
 
+/// Returns a new game with one round's committed entries removed.
+///
+/// Used when a previously committed round is edited into an incomplete state,
+/// so stored totals never disagree with what the player sees.
+Game clearRound(Game game, int roundIndex) {
+  _validateRoundIndex(game, roundIndex);
+  final rounds = game.rounds
+      .map((round) => List<RoundEntry>.from(round))
+      .toList();
+  rounds[roundIndex] = <RoundEntry>[];
+  return Game(
+    players: game.players,
+    rounds: rounds,
+    currentRound: game.currentRound,
+    dealerIndex: game.dealerIndex,
+    totals: calculateTotals(rounds, game.players.length),
+  );
+}
+
+/// Returns the dealer index for any round of [game].
+int dealerForRound(Game game, int roundIndex) {
+  final playerCount = game.players.length;
+  if (playerCount == 0) {
+    throw ArgumentError('Game must have at least one player');
+  }
+  return (_startingDealerIndex(game) + roundIndex) % playerCount;
+}
+
 /// Returns a new game positioned at [roundIndex].
 ///
 /// The dealer advances with the round index, starting from the dealer implied

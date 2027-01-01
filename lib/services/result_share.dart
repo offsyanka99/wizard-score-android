@@ -1,6 +1,7 @@
 import 'package:share_plus/share_plus.dart';
 
 import '../models/game.dart';
+import 'standings.dart';
 
 typedef ShareTextHandler = Future<void> Function(String text);
 
@@ -14,21 +15,30 @@ class ResultShare {
     bool noEvenTotalBids = false,
     List<String> trumpSuits = const <String>[],
   }) {
-    final lines = <String>['Wizard Scorekeeper', 'Final standings:', ''];
-    final players = game.players;
-    final totals = game.totals;
-    final order = List<int>.generate(players.length, (index) => index)
-      ..sort((first, second) {
-        final scoreComparison = totals[second].compareTo(totals[first]);
-        return scoreComparison != 0
-            ? scoreComparison
-            : players[first].name.compareTo(players[second].name);
-      });
-    for (final index in order) {
-      lines.add('${players[index].name}: ${totals[index]}');
+    final standings = calculateStandingsForGame(game);
+    final ranks = competitionRanks(standings);
+    final winners = winnersOf(standings);
+    final lines = <String>[
+      'Wizard Scorekeeper',
+      'Final standings:',
+      '',
+      for (var index = 0; index < standings.length; index++)
+        '${ranks[index]}. ${standings[index].player.name}: '
+            '${standings[index].score}',
+    ];
+    if (winners.isNotEmpty) {
+      final names = winners.map((entry) => entry.player.name).join(', ');
+      lines.addAll(<String>[
+        '',
+        winners.length == 1 ? 'Winner: $names' : 'Joint winners: $names',
+      ]);
     }
+    lines.add('Rounds played: ${game.rounds.length}');
     if (noEvenTotalBids) {
-      lines.addAll(<String>['', 'Optional rule: no even total bids.']);
+      lines.addAll(<String>[
+        '',
+        "Optional rule: total bids can't equal the tricks in a round.",
+      ]);
     }
     final notes = <String>[];
     for (var round = 0; round < game.rounds.length; round++) {
@@ -45,6 +55,8 @@ class ResultShare {
 
   /// Opens the operating system's share sheet with the supplied text.
   Future<void> shareText(String text) {
-    return SharePlus.instance.share(ShareParams(text: text));
+    return SharePlus.instance.share(
+      ShareParams(text: text, subject: 'Wizard results'),
+    );
   }
 }
